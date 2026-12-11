@@ -1,68 +1,66 @@
+"use client";
+
+import { EllipsisVertical, Pencil, Plus, Trash2 } from "lucide-react";
+
+import { NotebookCoverArt } from "@/components/notebooks/notebook-cover";
 import {
-  BookOpen,
-  Compass,
-  Layers,
-  Plus,
-  Rocket,
-  Sparkles,
-  type LucideIcon,
-} from "lucide-react";
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import type { NotebookSummary } from "@/lib/notebooks";
 
-import { cn } from "@/lib/utils";
-import type { NotebookCover, NotebookSummary } from "@/lib/notebooks";
-
-const coverStyles: Record<
-  NotebookCover,
-  { gradient: string; icon: LucideIcon }
-> = {
-  violet: {
-    gradient: "from-violet-600 via-indigo-500 to-blue-600",
-    icon: Sparkles,
-  },
-  ocean: {
-    gradient: "from-sky-500 via-cyan-500 to-teal-500",
-    icon: BookOpen,
-  },
-  sunset: {
-    gradient: "from-orange-400 via-rose-500 to-pink-600",
-    icon: Compass,
-  },
-  forest: {
-    gradient: "from-emerald-500 via-teal-500 to-cyan-600",
-    icon: Layers,
-  },
-  rose: {
-    gradient: "from-rose-500 via-pink-500 to-fuchsia-600",
-    icon: Rocket,
-  },
-};
-
-export function NotebookCard({ notebook }: { notebook: NotebookSummary }) {
-  const { gradient, icon: CoverIcon } = coverStyles[notebook.cover];
-
+export function NotebookCard({
+  notebook,
+  onRename,
+  onDelete,
+}: {
+  notebook: NotebookSummary;
+  onRename: (notebook: NotebookSummary) => void;
+  onDelete: (notebook: NotebookSummary) => void;
+}) {
   return (
     <article className="group flex flex-col">
-      <div
-        className={cn(
-          "relative aspect-[4/3] overflow-hidden rounded-xl bg-gradient-to-br shadow-sm ring-1 ring-foreground/10 transition-all duration-300 group-hover:-translate-y-1 group-hover:shadow-lg group-hover:ring-foreground/15",
-          gradient,
-        )}
-      >
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_25%_15%,rgba(255,255,255,0.4),transparent_55%)]" />
-        <div className="absolute inset-0 bg-[linear-gradient(to_right,rgba(255,255,255,0.09)_1px,transparent_1px),linear-gradient(to_bottom,rgba(255,255,255,0.09)_1px,transparent_1px)] bg-[size:26px_26px]" />
-        <CoverIcon
-          className="absolute -right-4 -bottom-5 size-24 rotate-[-8deg] text-white/15 transition-transform duration-500 group-hover:rotate-0 group-hover:scale-105 sm:size-32"
-          strokeWidth={1}
+      <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-muted shadow-sm ring-1 ring-foreground/10 transition-all duration-300 group-hover:-translate-y-1 group-hover:shadow-lg group-hover:ring-foreground/15">
+        <NotebookCoverArt
+          cover={notebook.cover}
+          imageUrl={notebook.coverImageUrl}
         />
 
         <div className="relative flex h-full flex-col justify-between p-4">
-          <span className="w-fit rounded-full bg-white/15 px-2 py-0.5 text-[10px] font-medium tracking-[0.14em] text-white/90 uppercase backdrop-blur-sm">
+          <span className="w-fit rounded-full bg-black/20 px-2 py-0.5 text-[10px] font-medium tracking-[0.14em] text-white/95 uppercase backdrop-blur-sm">
             {notebook.category}
           </span>
           <span className="text-[10px] font-medium tracking-[0.18em] text-white/55 uppercase">
             Lumen AI
           </span>
         </div>
+
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            type="button"
+            aria-label={`Actions for ${notebook.title}`}
+            className="absolute top-2.5 right-2.5 z-10 flex size-7 items-center justify-center rounded-full bg-black/25 text-white ring-1 ring-white/20 backdrop-blur-sm transition outline-none hover:bg-black/45 focus-visible:ring-2 focus-visible:ring-white/80"
+          >
+            <EllipsisVertical className="size-4" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" sideOffset={6} className="w-40">
+            <DropdownMenuItem onClick={() => onRename(notebook)}>
+              <Pencil />
+              Rename
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              onClick={() => onDelete(notebook)}
+            >
+              <Trash2 />
+              Delete
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
 
       <div className="mt-3 space-y-1 px-0.5">
@@ -70,7 +68,9 @@ export function NotebookCard({ notebook }: { notebook: NotebookSummary }) {
           {notebook.title}
         </h3>
         <p className="truncate text-xs text-muted-foreground">
-          {notebook.sourceCount} sources
+          {notebook.sourceCount === 0
+            ? "New notebook"
+            : `${notebook.sourceCount} sources`}
           <span className="hidden sm:inline"> · {notebook.updatedLabel}</span>
         </p>
       </div>

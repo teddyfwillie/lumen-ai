@@ -2,8 +2,12 @@
 
 import { useMemo, useState } from "react";
 import { SearchX, Sparkles } from "lucide-react";
-import { toast } from "sonner";
 
+import { CreateNotebookDialog } from "@/components/notebooks/create-notebook-dialog";
+import {
+  DeleteNotebookDialog,
+  RenameNotebookDialog,
+} from "@/components/notebooks/notebook-dialogs";
 import {
   CreateNotebookCard,
   NotebookCard,
@@ -25,27 +29,95 @@ type NotebooksViewProps = {
 
 export function NotebooksView({ user, notebooks = [] }: NotebooksViewProps) {
   const [query, setQuery] = useState("");
+  const [isCreateOpen, setIsCreateOpen] = useState(false);
+  // Newly created, renamed, and deleted notebooks are reflected immediately;
+  // the server prop remains the source of truth after each refresh.
+  const [createdNotebooks, setCreatedNotebooks] = useState<
+    NotebookSummary[]
+  >([]);
+  const [renamedNotebooks, setRenamedNotebooks] = useState<
+    Record<string, NotebookSummary>
+  >({});
+  const [deletedNotebookIds, setDeletedNotebookIds] = useState<Set<string>>(
+    new Set(),
+  );
+  const [renameTarget, setRenameTarget] = useState<NotebookSummary | null>(
+    null,
+  );
+  const [isRenameOpen, setIsRenameOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<NotebookSummary | null>(
+    null,
+  );
+  const [isDeleteOpen, setIsDeleteOpen] = useState(false);
   const firstName = user.name.trim().split(/\s+/)[0] || "there";
+
+  const shelf = useMemo(() => {
+    const persisted = notebooks
+      .filter((notebook) => !deletedNotebookIds.has(notebook.id))
+      .map((notebook) => renamedNotebooks[notebook.id] ?? notebook);
+    const persistedIds = new Set(persisted.map((notebook) => notebook.id));
+    const optimistic = createdNotebooks
+      .filter(
+        (notebook) =>
+          !deletedNotebookIds.has(notebook.id) &&
+          !persistedIds.has(notebook.id),
+      )
+      .map((notebook) => renamedNotebooks[notebook.id] ?? notebook);
+
+    return [...optimistic, ...persisted];
+  }, [createdNotebooks, deletedNotebookIds, notebooks, renamedNotebooks]);
 
   const visibleNotebooks = useMemo(() => {
     const needle = query.trim().toLowerCase();
 
     if (!needle) {
-      return notebooks;
+      return shelf;
     }
 
-    return notebooks.filter(
+    return shelf.filter(
       (notebook) =>
         notebook.title.toLowerCase().includes(needle) ||
         notebook.category.toLowerCase().includes(needle),
     );
-  }, [notebooks, query]);
+  }, [shelf, query]);
 
   function handleCreateNotebook() {
-    toast("Notebook creation is coming next.", {
-      description:
-        "The shelf is ready — creating and naming notebooks ships in the next milestone.",
+    setIsCreateOpen(true);
+  }
+
+  function handleNotebookCreated(notebook: NotebookSummary) {
+    setCreatedNotebooks((current) => [
+      notebook,
+      ...current.filter((item) => item.id !== notebook.id),
+    ]);
+  }
+
+  function requestRename(notebook: NotebookSummary) {
+    setRenameTarget(notebook);
+    setIsRenameOpen(true);
+  }
+
+  function requestDelete(notebook: NotebookSummary) {
+    setDeleteTarget(notebook);
+    setIsDeleteOpen(true);
+  }
+
+  function handleNotebookRenamed(notebook: NotebookSummary) {
+    setRenamedNotebooks((current) => ({
+      ...current,
+      [notebook.id]: notebook,
+    }));
+  }
+
+  function handleNotebookDeleted(id: string) {
+    setDeletedNotebookIds((current) => {
+      const next = new Set(current);
+      next.add(id);
+      return next;
     });
+    setCreatedNotebooks((current) =>
+      current.filter((notebook) => notebook.id !== id),
+    );
   }
 
   return (
@@ -85,7 +157,7 @@ export function NotebooksView({ user, notebooks = [] }: NotebooksViewProps) {
                   Notebooks
                 </h2>
                 <span className="rounded-full border bg-background px-2 py-0.5 text-xs text-muted-foreground">
-                  {notebooks.length}
+                  {shelf.length}
                 </span>
               </div>
               <p className="mt-1 text-sm text-muted-foreground">
@@ -93,7 +165,7 @@ export function NotebooksView({ user, notebooks = [] }: NotebooksViewProps) {
               </p>
             </div>
 
-            {query && notebooks.length > 0 ? (
+            {query && shelf.length > 0 ? (
               <Button
                 type="button"
                 variant="ghost"
@@ -106,14 +178,19 @@ export function NotebooksView({ user, notebooks = [] }: NotebooksViewProps) {
             ) : null}
           </div>
 
-          {notebooks.length === 0 ? (
+          {shelf.length === 0 ? (
             <NotebookShelfEmpty onCreate={handleCreateNotebook} />
           ) : (
             <div className="mt-5 grid grid-cols-2 gap-x-4 gap-y-7 sm:gap-x-5 sm:gap-y-8 md:grid-cols-3 xl:grid-cols-4">
               <CreateNotebookCard onCreate={handleCreateNotebook} />
 
               {visibleNotebooks.map((notebook) => (
-                <NotebookCard key={notebook.id} notebook={notebook} />
+                <NotebookCard
+                  key={notebook.id}
+                  notebook={notebook}
+                  onRename={requestRename}
+                  onDelete={requestDelete}
+                />
               ))}
 
               {visibleNotebooks.length === 0 ? (
@@ -144,6 +221,34 @@ export function NotebooksView({ user, notebooks = [] }: NotebooksViewProps) {
           )}
         </section>
       </main>
+
+      <CreateNotebookDialog
+        open={isCreateOpen}
+        onOpenChange={setIsCreateOpen}
+        onCreated={handleNotebookCreated}
+      />
+
+      {renameTarget ? (
+        <RenameNotebookDialog
+          key={renameTarget.id}
+          open={isRenameOpen}
+          notebook={renamedNotebooks[renameTarget.id] ?? renameTarget}
+          onOpenChange={setIsRenameOpen}
+          onRenamed={handleNotebookRenamed}
+          onClosed={() => setRenameTarget(null)}
+        />
+      ) : null}
+
+      {deleteTarget ? (
+        <DeleteNotebookDialog
+          key={deleteTarget.id}
+          open={isDeleteOpen}
+          notebook={renamedNotebooks[deleteTarget.id] ?? deleteTarget}
+          onOpenChange={setIsDeleteOpen}
+          onDeleted={handleNotebookDeleted}
+          onClosed={() => setDeleteTarget(null)}
+        />
+      ) : null}
     </div>
   );
 }

@@ -3,6 +3,7 @@ import { connection } from "next/server";
 
 import { NotebooksView } from "@/components/notebooks/notebooks-view";
 import { ensureUserProfile } from "@/lib/auth/session";
+import { listNotebooks } from "@/lib/notebooks-data";
 
 export const instant = false;
 
@@ -20,6 +21,8 @@ export default async function NotebooksPage() {
     redirect("/sign-in");
   }
 
+  const notebooks = await listNotebooks(user.id);
+
   return (
     <NotebooksView
       user={{
@@ -27,6 +30,7 @@ export default async function NotebooksPage() {
         email: user.email,
         image: user.image,
       }}
+      notebooks={notebooks}
     />
   );
 }

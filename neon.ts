@@ -3,6 +3,11 @@ import { defineConfig } from "@neon/config/v1";
 export default defineConfig({
   // Managed Better Auth, backed by the branch's neon_auth schema
   auth: true,
+  // Branch-scoped, S3-compatible storage for notebook cover uploads.
+  // Public read lets the shelf render covers without a presigned round trip.
+  buckets: {
+    "notebook-covers": { access: "public_read" },
+  },
   // Branch policy: per-branch tuning
   branch: (branch) => {
     if (branch.isDefault) {
