@@ -22,6 +22,13 @@ export type NotebookSummary = {
   pageTemplate: string;
 };
 
+/** A page row as rendered by the workspace and page sidebar. */
+export type NotebookPageSummary = {
+  id: string;
+  template: string;
+  position: number;
+};
+
 export type CoverPreset = {
   id: NotebookCover;
   label: string;

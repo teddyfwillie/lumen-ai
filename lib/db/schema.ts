@@ -1,9 +1,11 @@
 import {
   boolean,
   index,
+  integer,
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 
@@ -67,7 +69,40 @@ export const notebooks = pgTable(
   ],
 );
 
+/**
+ * An individual page inside a notebook.
+ *
+ * Pages are ordered by `position`. The template id is stored per page so a
+ * notebook can mix lined, grid, and planner layouts. Deleting a notebook
+ * cascades to its pages.
+ */
+export const notebookPages = pgTable(
+  "notebook_pages",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    notebookId: uuid("notebook_id")
+      .notNull()
+      .references(() => notebooks.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    template: text("template").notNull().default("blank"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    uniqueIndex("notebook_pages_notebook_id_position_idx").on(
+      table.notebookId,
+      table.position,
+    ),
+  ],
+);
+
 export type Notebook = typeof notebooks.$inferSelect;
 export type NewNotebook = typeof notebooks.$inferInsert;
+export type NotebookPage = typeof notebookPages.$inferSelect;
+export type NewNotebookPage = typeof notebookPages.$inferInsert;
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;

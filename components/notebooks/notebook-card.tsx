@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { EllipsisVertical, Pencil, Plus, Trash2 } from "lucide-react";
 
 import { NotebookCoverArt } from "@/components/notebooks/notebook-cover";
@@ -24,19 +25,25 @@ export function NotebookCard({
   return (
     <article className="group flex flex-col">
       <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-muted shadow-sm ring-1 ring-foreground/10 transition-all duration-300 group-hover:-translate-y-1 group-hover:shadow-lg group-hover:ring-foreground/15">
-        <NotebookCoverArt
-          cover={notebook.cover}
-          imageUrl={notebook.coverImageUrl}
-        />
+        <Link
+          href={`/notebooks/${notebook.id}`}
+          aria-label={`Open ${notebook.title}`}
+          className="absolute inset-0 z-0 block outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/80"
+        >
+          <NotebookCoverArt
+            cover={notebook.cover}
+            imageUrl={notebook.coverImageUrl}
+          />
 
-        <div className="relative flex h-full flex-col justify-between p-4">
-          <span className="w-fit rounded-full bg-black/20 px-2 py-0.5 text-[10px] font-medium tracking-[0.14em] text-white/95 uppercase backdrop-blur-sm">
-            {notebook.category}
-          </span>
-          <span className="text-[10px] font-medium tracking-[0.18em] text-white/55 uppercase">
-            Lumen AI
-          </span>
-        </div>
+          <div className="relative flex h-full flex-col justify-between p-4">
+            <span className="w-fit rounded-full bg-black/20 px-2 py-0.5 text-[10px] font-medium tracking-[0.14em] text-white/95 uppercase backdrop-blur-sm">
+              {notebook.category}
+            </span>
+            <span className="text-[10px] font-medium tracking-[0.18em] text-white/55 uppercase">
+              Lumen AI
+            </span>
+          </div>
+        </Link>
 
         <DropdownMenu>
           <DropdownMenuTrigger
@@ -65,7 +72,12 @@ export function NotebookCard({
 
       <div className="mt-3 space-y-1 px-0.5">
         <h3 className="truncate text-sm font-medium tracking-tight">
-          {notebook.title}
+          <Link
+            href={`/notebooks/${notebook.id}`}
+            className="outline-none hover:text-violet-700 focus-visible:underline dark:hover:text-violet-300"
+          >
+            {notebook.title}
+          </Link>
         </h3>
         <p className="truncate text-xs text-muted-foreground">
           {notebook.sourceCount === 0
