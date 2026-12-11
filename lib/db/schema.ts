@@ -34,5 +34,40 @@ export const users = pgTable(
   (table) => [index("users_email_idx").on(table.email)],
 );
 
+/**
+ * A user-created notebook.
+ *
+ * `coverPreset` holds a built-in gradient cover id, while uploaded covers store
+ * an object key in `coverImageKey`. The public URL is derived at read time so
+ * branch-scoped storage endpoints never end up baked into the database.
+ */
+export const notebooks = pgTable(
+  "notebooks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    pageTemplate: text("page_template").notNull().default("blank"),
+    coverPreset: text("cover_preset"),
+    coverImageKey: text("cover_image_key"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("notebooks_user_id_updated_at_idx").on(
+      table.userId,
+      table.updatedAt,
+    ),
+  ],
+);
+
+export type Notebook = typeof notebooks.$inferSelect;
+export type NewNotebook = typeof notebooks.$inferInsert;
 export type User = typeof users.$inferSelect;
 export type NewUser = typeof users.$inferInsert;

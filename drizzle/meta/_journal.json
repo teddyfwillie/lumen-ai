@@ -15,6 +15,13 @@
       "when": 1796988136212,
       "tag": "0001_sync_neon_auth_users",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796992238810,
+      "tag": "0002_easy_dormammu",
+      "breakpoints": true
     }
   ]
 }

@@ -38,6 +38,23 @@ npm run db:migrate    # apply migrations (uses the direct, non-pooled URL)
 npm run db:studio     # inspect data in Drizzle Studio
 ```
 
+## Notebooks and cover storage
+
+Notebook metadata lives in `public.notebooks` (Drizzle model in
+`lib/db/schema.ts`). Built-in covers are gradient presets; custom covers are
+uploaded to **Neon Object Storage** through the create-notebook Server Action.
+
+- `neon.ts` declares the public-read `notebook-covers` bucket. Run
+  `neon deploy` to provision it and pull the `AWS_*` storage credentials into
+  `.env.local`.
+- The bucket key is stored in `notebooks.cover_image_key`; the public URL is
+  derived from `AWS_ENDPOINT_URL_S3` at read time, so branch endpoints are
+  never persisted in the database.
+- Each shelf card's 3-dot menu can rename or delete a notebook. Deleting a
+  notebook also removes its uploaded cover object from storage.
+- Server Action uploads allow JPG, PNG, WebP, AVIF, and GIF up to 3 MB
+  (`experimental.serverActions.bodySizeLimit` in `next.config.ts`).
+
 Auth routes:
 
 | Route | Purpose |
