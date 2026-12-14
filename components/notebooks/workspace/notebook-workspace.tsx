@@ -21,7 +21,17 @@ import {
   savePageElementsAction,
   uploadNotebookAssetAction,
 } from "@/app/notebooks/[id]/actions";
-import { AgentPanel } from "@/components/notebooks/workspace/agent-panel";
+import { HugeiconsIcon } from "@hugeicons/react";
+import {
+  AiSparklesIcon,
+  BubbleChatIcon,
+  Loading03Icon,
+  MagicWand01Icon,
+} from "@hugeicons/core-free-icons";
+import {
+  AgentPanel,
+  type AgentPendingSelection,
+} from "@/components/notebooks/workspace/agent-panel";
 import { ToolTray } from "@/components/notebooks/workspace/tool-tray";
 import type { InsertKind } from "@/components/notebooks/workspace/insert-menu";
 import { NotebookCanvas } from "@/components/notebooks/workspace/notebook-canvas";
@@ -44,6 +54,7 @@ import {
 } from "@/components/notebooks/workspace/workspace-dialogs";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import {
+  clamp,
   clampElementToPage,
   createPageElement,
   duplicateElements,
@@ -74,6 +85,16 @@ import {
   useNotebookDoc,
   type AgentCreatePageResult,
 } from "@/hooks/use-notebook-doc";
+import {
+  buildSelectionAttachmentText,
+  buildSelectionPayload,
+  estimateQuicknoteHeight,
+  getSelectionBounds,
+  selectionSummary,
+  type AgentSelectionAttachment,
+  type SelectionPayload,
+} from "@/lib/notebooks/selection";
+import { renderSelectionSnapshot } from "@/lib/notebooks/selection-snapshot";
 import { cn } from "@/lib/utils";
 
 const PAGE_WIDTH_CONST = PAGE_WIDTH;
@@ -305,6 +326,15 @@ export function NotebookWorkspace({
     page: NotebookPageSummary;
     index: number;
   } | null>(null);
+  const [aiPod, setAiPod] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    placement: "above" | "below";
+  } | null>(null);
+  const [aiBusy, setAiBusy] = useState<"explain" | "ask" | null>(null);
+  const [pendingAgentSelection, setPendingAgentSelection] =
+    useState<AgentPendingSelection | null>(null);
 
   const [editorState, dispatch] = useReducer(
     editorReducer,
@@ -342,6 +372,110 @@ export function NotebookWorkspace({
     editingId && activePageElements.some((element) => element.id === editingId)
       ? editingId
       : null;
+
+  const handlePendingSelectionConsumed = useCallback((token: number) => {
+    setPendingAgentSelection((current) =>
+      current?.token === token ? null : current,
+    );
+  }, []);
+
+  // The AI Cursor action pod floats above the selection bounds on the active
+  // page surface. Measuring the DOM rect keeps it aligned at any zoom level.
+  useEffect(() => {
+    if (
+      activeTool !== "ai" ||
+      !activePageId ||
+      visibleSelectedIds.length === 0
+    ) {
+      return;
+    }
+
+    const selected = activePageElements.filter((element) =>
+      visibleSelectedIds.includes(element.id),
+    );
+
+    if (selected.length === 0) {
+      return;
+    }
+
+    const bounds = getSelectionBounds(selected);
+    let frame = 0;
+
+    function update() {
+      frame = 0;
+
+      if (!activePageId) {
+        return;
+      }
+
+      const surface = document.querySelector<HTMLElement>(
+        `[data-page-surface][data-page-id="${CSS.escape(activePageId)}"]`,
+      );
+
+      if (!surface) {
+        setAiPod(null);
+        return;
+      }
+
+      const rect = surface.getBoundingClientRect();
+
+      if (rect.width === 0 || rect.height === 0) {
+        setAiPod(null);
+        return;
+      }
+
+      const scaleX = rect.width / PAGE_WIDTH;
+      const scaleY = rect.height / PAGE_HEIGHT;
+      const left = rect.left + bounds.x * scaleX;
+      const top = rect.top + bounds.y * scaleY;
+      const width = bounds.width * scaleX;
+      const height = bounds.height * scaleY;
+      const podWidth = 244;
+      const podHeight = 46;
+      const x = clamp(
+        left + width / 2 - podWidth / 2,
+        8,
+        Math.max(8, window.innerWidth - podWidth - 8),
+      );
+      const above = top - podHeight - 12;
+      const below = top + height + 12;
+      const placement = above >= 72 ? "above" : "below";
+      const y = clamp(
+        placement === "above" ? above : below,
+        72,
+        Math.max(72, window.innerHeight - podHeight - 12),
+      );
+
+      setAiPod({ left: x, top: y, width: podWidth, placement });
+    }
+
+    function schedule() {
+      if (!frame) {
+        frame = window.requestAnimationFrame(update);
+      }
+    }
+
+    schedule();
+    window.addEventListener("resize", schedule);
+    window.addEventListener("scroll", schedule, true);
+
+    return () => {
+      if (frame) {
+        window.cancelAnimationFrame(frame);
+      }
+
+      window.removeEventListener("resize", schedule);
+      window.removeEventListener("scroll", schedule, true);
+    };
+  }, [
+    activePageElements,
+    activePageId,
+    activeTool,
+    agentOpen,
+    sidebarOpen,
+    visibleSelectedIds,
+    zoom,
+  ]);
 
   const notebookDoc = useNotebookDoc({
     activePageId,
@@ -530,6 +664,174 @@ export function NotebookWorkspace({
   function handleClearSelection() {
     setSelectedIds([]);
     setEditingId(null);
+  }
+
+  function getSelectionPageContext(pageId: string) {
+    const index = pages.findIndex((page) => page.id === pageId);
+    const page = index >= 0 ? pages[index] : null;
+    const template = getPageTemplate(page?.template ?? notebook.pageTemplate);
+
+    return {
+      pageNumber: index >= 0 ? index + 1 : 1,
+      pageCount: Math.max(1, pages.length),
+      templateLabel: template.label,
+    };
+  }
+
+  async function buildAiSelection(
+    pageId: string,
+  ): Promise<{ payload: SelectionPayload; elements: PageElement[] } | null> {
+    const current = elementsRef.current[pageId] ?? [];
+    const ids = new Set(
+      selectedIds.filter((id) => current.some((element) => element.id === id)),
+    );
+    const elements = current.filter((element) => ids.has(element.id));
+
+    if (elements.length === 0) {
+      return null;
+    }
+
+    const payload = buildSelectionPayload(
+      elements,
+      getSelectionPageContext(pageId),
+    );
+    const snapshot = await renderSelectionSnapshot(elements);
+
+    if (snapshot) {
+      payload.snapshot = snapshot;
+    }
+
+    return { payload, elements };
+  }
+
+  async function handleAiExplain() {
+    if (aiBusy) {
+      return;
+    }
+
+    const pageId = activePageRef.current;
+
+    if (!pageId) {
+      return;
+    }
+
+    setAiBusy("explain");
+
+    try {
+      const built = await buildAiSelection(pageId);
+
+      if (!built) {
+        toast.error("Select something to explain.");
+        return;
+      }
+
+      const response = await fetch("/api/agent/explain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ selection: built.payload }),
+      });
+      const payload = (await response.json().catch(() => ({}))) as {
+        ok?: boolean;
+        explanation?: string;
+        error?: string;
+      };
+
+      if (!response.ok || !payload.ok || !payload.explanation) {
+        throw new Error(
+          payload.error ?? "Couldn't explain that selection. Try again.",
+        );
+      }
+
+      const explanation = payload.explanation.trim();
+      const bounds = getSelectionBounds(built.elements);
+      const width = 300;
+      const height = estimateQuicknoteHeight(explanation, width);
+      const gap = 22;
+      let x = bounds.x + bounds.width + gap;
+      let y = bounds.y;
+
+      if (x + width > PAGE_WIDTH - 16) {
+        x = clamp(bounds.x, 16, Math.max(16, PAGE_WIDTH - width - 16));
+        y = bounds.y + bounds.height + gap;
+
+        if (y + height > PAGE_HEIGHT - 16) {
+          y = bounds.y - height - gap;
+        }
+      }
+
+      x = clamp(x, 16, Math.max(16, PAGE_WIDTH - width - 16));
+      y = clamp(y, 16, Math.max(16, PAGE_HEIGHT - height - 16));
+
+      const note = createPageElement("quicknote", {
+        x,
+        y,
+        width,
+        height,
+        zIndex: nextZIndex(pageId),
+        data: {
+          text: explanation,
+          fontFamily: "sans",
+          sourceIds: built.elements.map((element) => element.id),
+          sourceLabel: selectionSummary(built.payload),
+        },
+      });
+
+      handleChangePageElements(pageId, (elements) => [...elements, note]);
+      setSelectedIds([]);
+      setEditingId(null);
+      setActiveTool("select");
+      toast.success("Explanation added", { duration: 2200 });
+    } catch (error) {
+      toast.error(
+        error instanceof Error && error.message
+          ? error.message
+          : "Couldn't explain that selection. Try again.",
+      );
+    } finally {
+      setAiBusy(null);
+    }
+  }
+
+  async function handleAiAsk() {
+    if (aiBusy) {
+      return;
+    }
+
+    const pageId = activePageRef.current;
+
+    if (!pageId) {
+      return;
+    }
+
+    setAiBusy("ask");
+
+    try {
+      const built = await buildAiSelection(pageId);
+
+      if (!built) {
+        toast.error("Select something to ask about.");
+        return;
+      }
+
+      const summary = selectionSummary(built.payload);
+      const pageContext = getSelectionPageContext(pageId);
+      const attachment: AgentSelectionAttachment = {
+        name: `Selection · Page ${pageContext.pageNumber}`,
+        text: buildSelectionAttachmentText(built.payload),
+        selection: built.payload,
+        summary,
+      };
+
+      setPendingAgentSelection({ token: Date.now(), attachment });
+      setAgentOpen(true);
+      setSelectedIds([]);
+      setEditingId(null);
+      setActiveTool("select");
+    } catch {
+      toast.error("Couldn't attach that selection. Try again.");
+    } finally {
+      setAiBusy(null);
+    }
   }
 
   function handleKeepAgentPreview() {
@@ -1294,6 +1596,9 @@ export function NotebookWorkspace({
         case "v":
           handleToolChange("select");
           break;
+        case "a":
+          handleToolChange("ai");
+          break;
         case "p":
           handleToolChange("pen");
           break;
@@ -1479,6 +1784,8 @@ export function NotebookWorkspace({
               notebookTitle={notebookSummary.title}
               doc={notebookDoc}
               onClose={() => setAgentOpen(false)}
+              pendingSelection={pendingAgentSelection}
+              onPendingSelectionConsumed={handlePendingSelectionConsumed}
             />
           </ResizablePanel>
         </ResizablePanelGroup>
@@ -1505,6 +1812,8 @@ export function NotebookWorkspace({
                 notebookTitle={notebookSummary.title}
                 doc={notebookDoc}
                 onClose={() => setAgentOpen(false)}
+                pendingSelection={pendingAgentSelection}
+                onPendingSelectionConsumed={handlePendingSelectionConsumed}
               />
             </div>
           </>
@@ -1538,6 +1847,61 @@ export function NotebookWorkspace({
           }}
         />
       </div>
+
+      {activeTool === "ai" && aiPod && visibleSelectedIds.length > 0 ? (
+        <div
+          role="toolbar"
+          aria-label="AI Cursor actions"
+          aria-busy={aiBusy !== null}
+          style={{ left: aiPod.left, top: aiPod.top, width: aiPod.width }}
+          className="fixed z-[60] flex items-center gap-1 rounded-full border border-violet-200/90 bg-background/95 p-1 shadow-[0_18px_40px_-18px_rgba(76,29,149,0.6)] ring-1 ring-violet-500/10 backdrop-blur dark:border-violet-400/30"
+        >
+          <span className="flex shrink-0 items-center gap-1 pl-2 pr-0.5 text-[10px] font-semibold text-violet-700 dark:text-violet-300">
+            <HugeiconsIcon icon={AiSparklesIcon} size={12} strokeWidth={2} />
+            {visibleSelectedIds.length}
+          </span>
+          <button
+            type="button"
+            onClick={() => void handleAiExplain()}
+            disabled={aiBusy !== null}
+            className="inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-full bg-violet-600 px-2 text-[10.5px] font-semibold text-white shadow-sm transition-colors outline-none hover:bg-violet-700 focus-visible:ring-2 focus-visible:ring-violet-400 disabled:opacity-70"
+          >
+            {aiBusy === "explain" ? (
+              <HugeiconsIcon
+                icon={Loading03Icon}
+                size={12}
+                strokeWidth={2.2}
+                className="animate-spin"
+              />
+            ) : (
+              <HugeiconsIcon
+                icon={MagicWand01Icon}
+                size={12}
+                strokeWidth={1.9}
+              />
+            )}
+            Explain
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleAiAsk()}
+            disabled={aiBusy !== null}
+            className="inline-flex h-7 flex-1 items-center justify-center gap-1 rounded-full border border-violet-200 px-2 text-[10.5px] font-semibold text-violet-700 transition-colors outline-none hover:bg-violet-50 focus-visible:ring-2 focus-visible:ring-violet-400 disabled:opacity-70 dark:border-violet-400/30 dark:text-violet-200 dark:hover:bg-violet-950/40"
+          >
+            {aiBusy === "ask" ? (
+              <HugeiconsIcon
+                icon={Loading03Icon}
+                size={12}
+                strokeWidth={2.2}
+                className="animate-spin"
+              />
+            ) : (
+              <HugeiconsIcon icon={BubbleChatIcon} size={12} strokeWidth={1.9} />
+            )}
+            Ask AI
+          </button>
+        </div>
+      ) : null}
 
       {shareOpen ? (
         <ShareNotebookDialog

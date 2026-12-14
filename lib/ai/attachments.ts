@@ -45,6 +45,8 @@ export function attachmentKindLabel(kind: string): string {
       return "Word document";
     case "text":
       return "Text document";
+    case "selection":
+      return "Notebook selection";
     default:
       return "Document";
   }

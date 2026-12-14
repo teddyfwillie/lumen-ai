@@ -28,8 +28,22 @@ export function buildAgentSystemPrompt({
     ? attachment.text.slice(0, MAX_AGENT_PROMPT_DOCUMENT_TEXT)
     : "";
 
+  const isSelection = attachment?.kind === "selection";
   const attachmentSection = attachment
-    ? `
+    ? isSelection
+      ? `
+SELECTED CONTENT — "${attachment.name}"
+The user selected these notebook elements with the AI Cursor and is asking
+about them. Treat the selected content as the primary subject of the request;
+use the rest of the page only as supporting context.${
+        attachment.selection?.snapshot
+          ? "\nA rendered snapshot image of the selection is attached when the model supports images; use it to read handwriting, drawings, diagrams, and any pictures."
+          : ""
+      }
+
+${documentText}
+`
+      : `
 ATTACHED DOCUMENT — "${attachment.name}" (${attachment.kind})
 The user uploaded this document to work with alongside the current page.
 Answer questions from it, quote short excerpts when useful, and clearly say
@@ -123,8 +137,8 @@ Rules:
 CHAT MODE
 Reply in concise, well-structured markdown. Use short headings, bullets,
 tables, fenced code blocks, and LaTeX when they make the answer clearer.
-Ground the answer in the page context and attached document. If the page does
-not contain the answer, say so plainly instead of guessing.
+Ground the answer in the page context, the selected content, and any attached
+document. If they do not contain the answer, say so plainly instead of guessing.
 Do not claim that you changed the notebook; the user has an "Add to notebook"
 button for that.
 `;

@@ -1,13 +1,17 @@
 import { createOpenRouter } from "@openrouter/ai-sdk-provider";
-import { stepCountIs, streamText } from "ai";
+import { stepCountIs, streamText, type ModelMessage } from "ai";
 import { z } from "zod";
 
 import { auth } from "@/lib/auth/server";
 import { agentTools } from "@/lib/ai/agent-tools";
 import type { AgentStreamEvent } from "@/lib/ai/agent-protocol";
 import { wantsNotebookDiagram } from "@/lib/ai/intent";
-import { resolveAgentModel } from "@/lib/ai/models";
+import { agentModelSupportsImages, resolveAgentModel } from "@/lib/ai/models";
 import { buildAgentSystemPrompt } from "@/lib/ai/prompt";
+import {
+  resolveSelection,
+  selectionPayloadSchema,
+} from "@/lib/ai/selection";
 
 export const maxDuration = 60;
 
@@ -31,6 +35,8 @@ const attachmentSchema = z.object({
   name: z.string().max(255),
   kind: z.string().max(20),
   text: z.string().max(160_000),
+  /** Structured notebook selection attached from the AI Cursor. */
+  selection: selectionPayloadSchema.optional(),
 });
 
 const requestSchema = z.object({
@@ -90,6 +96,74 @@ export async function POST(request: Request) {
     appUrl: process.env.NEXT_PUBLIC_APP_URL,
   });
 
+  const selectionAssets = payload.attachment?.selection
+    ? await resolveSelection(payload.attachment.selection, request.url)
+    : null;
+  const supportsImages =
+    Boolean(selectionAssets?.hasImages) && agentModelSupportsImages(modelId);
+
+  let attachment = payload.attachment;
+  let messages: ModelMessage[] = payload.messages;
+
+  if (payload.attachment && selectionAssets) {
+    const extras: string[] = [];
+
+    for (const document of selectionAssets.documents) {
+      extras.push(`--- PDF: ${document.name} ---\n${document.text}`);
+    }
+
+    if (selectionAssets.notes.length > 0) {
+      extras.push(`Selection notes:\n${selectionAssets.notes.join("\n")}`);
+    }
+
+    let text = payload.attachment.text;
+
+    // The client always describes the snapshot; drop that line when the model
+    // cannot receive images so the prompt does not claim a missing attachment.
+    if (!supportsImages) {
+      text = text.replace(
+        /\n?A rendered image of the selected handwriting, shapes, and diagram is attached\./g,
+        "",
+      );
+    }
+
+    if (extras.length > 0) {
+      text = `${text}\n\n${extras.join("\n\n")}`.slice(0, 150_000);
+    }
+
+    attachment = { ...payload.attachment, text };
+  }
+
+  if (supportsImages && selectionAssets) {
+    messages = payload.messages.map((message) => ({
+      role: message.role,
+      content: message.content,
+    }));
+
+    let lastUserIndex = -1;
+
+    for (let index = payload.messages.length - 1; index >= 0; index -= 1) {
+      if (payload.messages[index].role === "user") {
+        lastUserIndex = index;
+        break;
+      }
+    }
+
+    if (lastUserIndex >= 0) {
+      messages[lastUserIndex] = {
+        role: "user",
+        content: [
+          { type: "text", text: payload.messages[lastUserIndex].content },
+          ...selectionAssets.images.map((image) => ({
+            type: "image" as const,
+            image: image.data,
+            mediaType: image.mediaType,
+          })),
+        ],
+      };
+    }
+  }
+
   // Requests to draw a diagram always get write tools, even if the client
   // sent chat mode. This keeps the route correct for any API caller.
   const lastUserText =
@@ -103,7 +177,7 @@ export async function POST(request: Request) {
   const system = buildAgentSystemPrompt({
     context: payload.context,
     mode,
-    attachment: payload.attachment,
+    attachment,
   });
 
   function createStream() {
@@ -113,7 +187,7 @@ export async function POST(request: Request) {
         result: streamText({
           model: openrouter.chat(modelId),
           system,
-          messages: payload.messages,
+          messages,
           tools: mode === "write" ? agentTools : undefined,
           // One tool round plus a short closing message. Tool results are
           // acknowledged by the server; the real edits are staged client-side.

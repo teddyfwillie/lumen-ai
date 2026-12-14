@@ -5,6 +5,8 @@
  * one place makes the client parser exhaustive and the server writer typed.
  */
 
+import type { SelectionPayload } from "@/lib/notebooks/selection";
+
 export type AgentMode = "chat" | "write";
 
 export type AgentToolName =
@@ -46,6 +48,8 @@ export type AgentAttachmentPayload = {
   name: string;
   kind: string;
   text: string;
+  /** Structured notebook selection attached from the AI Cursor. */
+  selection?: SelectionPayload;
 };
 
 export type AgentChatMessage = {

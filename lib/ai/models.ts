@@ -43,6 +43,15 @@ export function isKnownAgentModel(id: string): boolean {
   return AGENT_MODELS.some((model) => model.id === id);
 }
 
+/**
+ * Whether the model accepts image parts. Vision snapshots of handwriting and
+ * drawings are only attached for providers that can read them; text-only
+ * models still receive the full textual selection description.
+ */
+export function agentModelSupportsImages(modelId: string): boolean {
+  return /^(anthropic|openai|google)\//i.test(modelId);
+}
+
 export function resolveAgentModel(id: string | undefined): string {
   const envModel = process.env.OPENROUTER_MODEL;
 

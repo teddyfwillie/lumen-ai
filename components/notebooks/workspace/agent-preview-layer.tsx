@@ -246,6 +246,9 @@ function ReadOnlyElement({ element }: { element: PageElement }) {
     case "list":
       return <PreviewList element={element} />;
 
+    case "quicknote":
+      return <PreviewQuickNote element={element} />;
+
     default:
       return (
         <div className="flex h-full w-full items-center justify-center rounded-md border border-dashed border-slate-300 bg-white/80 text-[10px] text-slate-400">
@@ -272,6 +275,19 @@ function PreviewText({ element }: { element: PageElement }) {
       }}
     >
       {element.data.text || "…"}
+    </div>
+  );
+}
+
+function PreviewQuickNote({ element }: { element: PageElement }) {
+  return (
+    <div className="flex h-full w-full flex-col overflow-hidden rounded-[10px] border border-violet-200/80 bg-gradient-to-br from-[#fbf7ff] via-[#fffefb] to-[#fff8ea] px-3 py-2 shadow-[0_14px_30px_-24px_rgba(76,29,149,0.55)]">
+      <span className="mb-1 text-[8px] font-semibold tracking-[0.16em] text-violet-600 uppercase">
+        AI quicknote
+      </span>
+      <div className="min-h-0 flex-1 overflow-hidden text-[12px] leading-snug break-words whitespace-pre-wrap text-slate-700">
+        {element.data.text || "…"}
+      </div>
     </div>
   );
 }
