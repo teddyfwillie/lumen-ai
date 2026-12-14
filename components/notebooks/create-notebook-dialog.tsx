@@ -8,6 +8,7 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
+import { useRouter } from "next/navigation";
 import { Check, ImagePlus, NotebookPen, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 
@@ -66,6 +67,7 @@ export function CreateNotebookDialog({
   onOpenChange,
   onCreated,
 }: CreateNotebookDialogProps) {
+  const router = useRouter();
   const [title, setTitle] = useState("");
   const [cover, setCover] = useState<NotebookCover>(DEFAULT_COVER);
   const [useCustomCover, setUseCustomCover] = useState(false);
@@ -192,10 +194,11 @@ export function CreateNotebookDialog({
       }
 
       toast.success("Notebook created", {
-        description: `“${result.notebook.title}” is waiting on your shelf.`,
+        description: `Opening “${result.notebook.title}”.`,
       });
       onCreated(result.notebook);
       onOpenChange(false);
+      router.push(`/notebooks/${result.notebook.id}`);
     });
   }
 

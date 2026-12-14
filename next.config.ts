@@ -4,14 +4,15 @@ const nextConfig: NextConfig = {
   /* config options here */
   experimental: {
     agentFeedback: true,
-    // Custom notebook covers are uploaded through a Server Action.
-    // Kept under common serverless request limits; the file cap is 3 MB.
+    // Notebook covers (3 MB) and page attachments (20 MB) are uploaded
+    // through Server Actions. Keep the request ceiling just above them.
     serverActions: {
-      bodySizeLimit: "4mb",
+      bodySizeLimit: "25mb",
     },
   },
   cacheComponents: true,
   partialPrefetching: true,
+  serverExternalPackages: ["unpdf", "mammoth"],
   turbopack: {
     rules: {
       "*.css": {

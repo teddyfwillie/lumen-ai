@@ -13,6 +13,13 @@ import {
  */
 export const NOTEBOOK_COVERS_BUCKET = "notebook-covers";
 
+/**
+ * Page images and downloadable files share the branch bucket with covers.
+ * Keeping uploads in one public-read bucket means the editor works with the
+ * storage credentials already injected by `neon deploy`.
+ */
+export const MAX_NOTEBOOK_ASSET_BYTES = 20 * 1024 * 1024;
+
 const COVER_CONTENT_TYPES: Record<string, string> = {
   "image/jpeg": "jpg",
   "image/png": "png",
@@ -81,11 +88,66 @@ export async function deleteNotebookCover(key: string): Promise<void> {
   );
 }
 
+function sanitizeExtension(name: string, contentType: string): string {
+  const fromName = name.match(/\.([a-z0-9]{1,12})$/i)?.[1]?.toLowerCase();
+
+  if (fromName) {
+    return fromName;
+  }
+
+  return (
+    COVER_CONTENT_TYPES[contentType] ??
+    (contentType === "application/pdf"
+      ? "pdf"
+      : contentType.startsWith("text/")
+        ? "txt"
+        : "bin")
+  );
+}
+
+function buildContentDisposition(name: string): string {
+  const fallback = name
+    .replace(/[^\x20-\x7E]/g, "_")
+    .replace(/["\\]/g, "'");
+
+  return `attachment; filename="${fallback}"; filename*=UTF-8''${encodeURIComponent(name)}`;
+}
+
 /**
- * Builds the public URL for a stored cover. The endpoint is branch-scoped, so
- * this is derived at read time rather than persisted with the notebook row.
+ * Uploads a page asset (image or arbitrary file) and returns its object key.
+ * Keys are user- and notebook-scoped and immutable, so public URLs cache well.
  */
-export function getNotebookCoverUrl(key: string | null): string | null {
+export async function uploadNotebookAsset(
+  userId: string,
+  notebookId: string,
+  file: File,
+): Promise<string> {
+  const contentType = file.type || "application/octet-stream";
+  const extension = sanitizeExtension(file.name, contentType);
+  const key = `users/${userId}/notebooks/${notebookId}/assets/${randomUUID()}.${extension}`;
+  const body = Buffer.from(await file.arrayBuffer());
+
+  await getClient().send(
+    new PutObjectCommand({
+      Bucket: NOTEBOOK_COVERS_BUCKET,
+      Key: key,
+      Body: body,
+      ContentType: contentType,
+      CacheControl: "public, max-age=31536000, immutable",
+      ContentDisposition: contentType.startsWith("image/")
+        ? undefined
+        : buildContentDisposition(file.name || `download.${extension}`),
+    }),
+  );
+
+  return key;
+}
+
+/**
+ * Builds the public URL for any object in the branch bucket. The endpoint is
+ * branch-scoped, so URLs are derived at read time rather than persisted.
+ */
+export function getStorageObjectUrl(key: string | null): string | null {
   if (!key) {
     return null;
   }
@@ -102,4 +164,12 @@ export function getNotebookCoverUrl(key: string | null): string | null {
     .join("/");
 
   return `${endpoint.replace(/\/+$/, "")}/${NOTEBOOK_COVERS_BUCKET}/${encodedKey}`;
+}
+
+/**
+ * Builds the public URL for a stored cover. Kept as a named helper because the
+ * shelf code reads it directly.
+ */
+export function getNotebookCoverUrl(key: string | null): string | null {
+  return getStorageObjectUrl(key);
 }
