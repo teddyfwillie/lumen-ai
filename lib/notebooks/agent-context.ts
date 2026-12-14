@@ -78,6 +78,9 @@ function elementSnippet(element: PageElement): string {
     case "sticky":
       return `${label}${element.data.fontSize ? ` (${element.data.fontSize}px)` : ""}: ${truncate(element.data.text ?? "", SNIPPET_LENGTH)}`;
 
+    case "quicknote":
+      return `${label}${element.data.sourceLabel ? ` (on ${element.data.sourceLabel})` : ""}: ${truncate(element.data.text ?? "", SNIPPET_LENGTH)}`;
+
     case "list": {
       const kind = element.data.listKind ?? "bullet";
       const items = (element.data.items ?? [])
@@ -307,7 +310,12 @@ export function buildAgentContext({
   }
 
   const excerpts = ordered
-    .filter((element) => element.type === "text" || element.type === "sticky")
+    .filter(
+      (element) =>
+        element.type === "text" ||
+        element.type === "sticky" ||
+        element.type === "quicknote",
+    )
     .map((element) => truncate(element.data.text ?? "", 160))
     .filter(Boolean)
     .slice(0, 3);

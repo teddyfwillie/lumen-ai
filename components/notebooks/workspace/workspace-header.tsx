@@ -7,6 +7,7 @@ import {
   AiSparklesIcon,
   ArrowLeft02Icon,
   Cursor01Icon,
+  CursorMagicSelection02Icon,
   FileUploadIcon,
   FitToScreenIcon,
   HandIcon,
@@ -60,6 +61,12 @@ const SELECT_TOOLS: {
   icon: IconSvgElement;
 }[] = [
   { id: "select", label: "Select", shortcut: "V", icon: Cursor01Icon },
+  {
+    id: "ai",
+    label: "AI Cursor",
+    shortcut: "A",
+    icon: CursorMagicSelection02Icon,
+  },
   { id: "hand", label: "Hand", shortcut: "Space", icon: HandIcon },
   { id: "lasso", label: "Lasso", shortcut: "L", icon: LassoTool01Icon },
   { id: "text", label: "Text", shortcut: "T", icon: TextFontIcon },

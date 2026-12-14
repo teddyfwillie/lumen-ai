@@ -71,14 +71,26 @@ import {
   type AgentSuggestion,
   type AgentSuggestionIcon,
 } from "@/lib/notebooks/agent-context";
+import {
+  selectionSummary,
+  type AgentSelectionAttachment,
+} from "@/lib/notebooks/selection";
 import { createPageToolSchema } from "@/lib/notebooks/elements";
 import { cn } from "@/lib/utils";
+
+export type AgentPendingSelection = {
+  token: number;
+  attachment: AgentSelectionAttachment;
+};
 
 type AgentPanelProps = {
   open: boolean;
   notebookTitle: string;
   doc: NotebookDoc;
   onClose: () => void;
+  /** Selection handed over by the AI Cursor; consumed once per token. */
+  pendingSelection?: AgentPendingSelection | null;
+  onPendingSelectionConsumed?: (token: number) => void;
 };
 
 type MessageChanges = {
@@ -199,6 +211,8 @@ export function AgentPanel({
   notebookTitle,
   doc,
   onClose,
+  pendingSelection,
+  onPendingSelectionConsumed,
 }: AgentPanelProps) {
   const [messages, setMessages] = useState<AgentChatMessage[]>([]);
   const [input, setInput] = useState("");
@@ -228,6 +242,7 @@ export function AgentPanel({
     diagrams: 0,
   });
   const firstToolErrorRef = useRef<string | null>(null);
+  const consumedSelectionRef = useRef<number | null>(null);
 
   const selectedModel =
     AGENT_MODELS.find((item) => item.id === model) ?? AGENT_MODELS[0];
@@ -250,6 +265,34 @@ export function AgentPanel({
     stickToBottomRef.current = true;
     return () => window.clearTimeout(timer);
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !pendingSelection) {
+      return;
+    }
+
+    if (consumedSelectionRef.current === pendingSelection.token) {
+      return;
+    }
+
+    consumedSelectionRef.current = pendingSelection.token;
+    const incoming = pendingSelection.attachment;
+
+    setAttachment({
+      name: incoming.name,
+      kind: "selection",
+      text: incoming.text,
+      selection: incoming.selection,
+      size: 0,
+      chars: incoming.text.length,
+      truncated: false,
+    });
+    setMode("chat");
+    onPendingSelectionConsumed?.(pendingSelection.token);
+
+    const timer = window.setTimeout(() => textareaRef.current?.focus(), 60);
+    return () => window.clearTimeout(timer);
+  }, [onPendingSelectionConsumed, open, pendingSelection]);
 
   useEffect(() => {
     if (!open || !stickToBottomRef.current) {
@@ -555,6 +598,7 @@ export function AgentPanel({
                   name: attachment.name,
                   kind: attachment.kind,
                   text: attachment.text,
+                  selection: attachment.selection,
                 }
               : undefined,
           }),
@@ -1109,7 +1153,11 @@ export function AgentPanel({
           <div className="mb-1.5 flex items-center gap-2 rounded-xl border border-border/70 bg-muted/30 p-2">
             <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-violet-500/10 text-violet-600 dark:text-violet-300">
               <HugeiconsIcon
-                icon={FileAttachmentIcon}
+                icon={
+                  attachment.kind === "selection"
+                    ? AiSparklesIcon
+                    : FileAttachmentIcon
+                }
                 size={16}
                 strokeWidth={1.7}
               />
@@ -1118,10 +1166,14 @@ export function AgentPanel({
               <p className="truncate text-[11px] font-medium text-foreground">
                 {attachment.name}
               </p>
-              <p className="text-[9.5px] text-muted-foreground">
-                {attachmentKindLabel(attachment.kind)} ·{" "}
-                {attachment.chars.toLocaleString()} chars
-                {attachment.truncated ? " · trimmed" : ""}
+              <p className="truncate text-[9.5px] text-muted-foreground">
+                {attachment.kind === "selection"
+                  ? `${attachmentKindLabel(attachment.kind)}${
+                      attachment.selection
+                        ? ` · ${selectionSummary(attachment.selection)}`
+                        : ""
+                    }`
+                  : `${attachmentKindLabel(attachment.kind)} · ${attachment.chars.toLocaleString()} chars${attachment.truncated ? " · trimmed" : ""}`}
               </p>
             </div>
             <IconButton
@@ -1141,11 +1193,13 @@ export function AgentPanel({
             rows={1}
             maxLength={20_000}
             placeholder={
-              attachment
-                ? "Ask a question about the document or this page…"
-                : mode === "write"
-                  ? "Describe what to add or change on this page…"
-                  : "Ask about this page, or paste a link…"
+              attachment?.kind === "selection"
+                ? "Ask about the selected content…"
+                : attachment
+                  ? "Ask a question about the document or this page…"
+                  : mode === "write"
+                    ? "Describe what to add or change on this page…"
+                    : "Ask about this page, or paste a link…"
             }
             aria-label="Message the AI agent"
             className="max-h-40 min-h-[46px] w-full resize-none bg-transparent px-3 pt-2.5 pb-1 text-[12.5px] leading-relaxed break-words outline-none placeholder:text-muted-foreground/70"

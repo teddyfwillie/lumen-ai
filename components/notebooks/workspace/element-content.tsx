@@ -5,6 +5,7 @@
 import { useId, useMemo, type ReactNode } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
+  AiSparklesIcon,
   Copy01Icon,
   Download01Icon,
   ExternalLinkIcon,
@@ -125,6 +126,16 @@ export function ElementContent({
           onBeginHistory={onBeginHistory}
         />
       );
+    case "quicknote":
+      return (
+        <QuickNoteContent
+          element={element}
+          editing={editing}
+          onChangeData={onChangeData}
+          onBeginHistory={onBeginHistory}
+          onStopEditing={onStopEditing}
+        />
+      );
     default:
       return null;
   }
@@ -240,6 +251,61 @@ function StickyContent({
           )}
         >
           {text || "Write a note…"}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function QuickNoteContent({
+  element,
+  editing,
+  onChangeData,
+  onBeginHistory,
+  onStopEditing,
+}: ElementContentProps) {
+  const text = element.data.text ?? "";
+  const sourceLabel = element.data.sourceLabel;
+
+  return (
+    <div className="flex h-full w-full flex-col overflow-hidden rounded-[10px] border border-violet-200/80 bg-gradient-to-br from-[#fbf7ff] via-[#fffefb] to-[#fff8ea] shadow-[0_14px_30px_-24px_rgba(76,29,149,0.55)] dark:border-violet-400/25 dark:from-violet-950/40 dark:via-[#1c1917] dark:to-[#231d16]">
+      <div className="flex h-7 shrink-0 items-center gap-1.5 border-b border-violet-200/60 px-2.5 dark:border-violet-400/20">
+        <span className="flex size-[18px] items-center justify-center rounded-full bg-gradient-to-br from-violet-500 to-fuchsia-500 text-white shadow-sm">
+          <HugeiconsIcon icon={AiSparklesIcon} size={10} strokeWidth={2} />
+        </span>
+        <span className="text-[9px] font-semibold tracking-[0.16em] text-violet-600 uppercase dark:text-violet-300">
+          AI quicknote
+        </span>
+        {sourceLabel ? (
+          <span className="ml-auto min-w-0 truncate text-[9px] text-violet-500/70 dark:text-violet-300/60">
+            {sourceLabel}
+          </span>
+        ) : null}
+      </div>
+
+      {editing ? (
+        <textarea
+          data-no-drag
+          autoFocus
+          value={text}
+          placeholder="Add a quick explanation…"
+          onFocus={onBeginHistory}
+          onChange={(event) => onChangeData({ text: event.target.value })}
+          onBlur={onStopEditing}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              event.currentTarget.blur();
+            }
+          }}
+          className="h-full w-full resize-none bg-transparent px-3 py-2 text-[12.5px] leading-relaxed break-words text-slate-700 outline-none placeholder:text-slate-400 dark:text-slate-200 dark:placeholder:text-slate-500"
+        />
+      ) : (
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2 text-[12.5px] leading-relaxed break-words whitespace-pre-wrap text-slate-700 select-text dark:text-slate-200">
+          {text || (
+            <span className="text-slate-400 italic dark:text-slate-500">
+              No explanation yet — double-click to write one.
+            </span>
+          )}
         </div>
       )}
     </div>
@@ -924,5 +990,6 @@ export function elementTypeCanEdit(type: PageElement["type"]): boolean {
     "equation",
     "table",
     "list",
+    "quicknote",
   ].includes(type);
 }

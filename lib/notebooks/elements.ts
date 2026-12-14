@@ -20,6 +20,7 @@ export const elementTypeSchema = z.enum([
   "code",
   "equation",
   "list",
+  "quicknote",
 ]);
 
 export type NotebookElementType = z.infer<typeof elementTypeSchema>;
@@ -105,6 +106,8 @@ export const elementDataSchema = z
     lineHeight: z.number().min(8).max(120).optional(),
     align: z.enum(["left", "center", "right"]).optional(),
     fontFamily: textFontSchema.optional(),
+    sourceIds: z.array(z.string().min(1).max(80)).max(40).optional(),
+    sourceLabel: z.string().max(120).optional(),
   })
   .passthrough();
 

@@ -447,6 +447,18 @@ function PageThumbnail({ elements }: { elements: PageElement[] }) {
               </div>
             );
 
+          case "quicknote":
+            return (
+              <div
+                key={element.id}
+                style={frame}
+                className="absolute overflow-hidden rounded-[2px] border border-violet-200 bg-gradient-to-br from-violet-50 to-amber-50 p-0.5"
+              >
+                <span className="block h-[1px] w-1/2 rounded-full bg-violet-400/70" />
+                <span className="mt-[2px] block h-[1px] w-3/4 rounded-full bg-slate-400/50" />
+              </div>
+            );
+
           default:
             return (
               <div

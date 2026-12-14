@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
+  AiSparklesIcon,
   Cursor01Icon,
   Delete02Icon,
   DragDropVerticalIcon,
@@ -19,6 +20,7 @@ import {
   createPageElement,
   PAGE_HEIGHT,
   PAGE_WIDTH,
+  rectsIntersect,
   TEXT_FONTS,
   textFontStack,
   type EditorTool,
@@ -104,6 +106,7 @@ const RESIZE_DIRECTIONS: ResizeDirection[] = [
 ];
 
 export function PageEditor({
+  pageId,
   elements,
   tool,
   shapeKind,
@@ -125,6 +128,12 @@ export function PageEditor({
   const [draftStroke, setDraftStroke] = useState<DraftStroke | null>(null);
   const [eraserCursor, setEraserCursor] = useState<Point | null>(null);
   const [draftShape, setDraftShape] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null>(null);
+  const [marquee, setMarquee] = useState<{
     x: number;
     y: number;
     width: number;
@@ -591,6 +600,62 @@ export function PageEditor({
     );
   }
 
+  function startAiMarquee(
+    event: ReactPointerEvent,
+    origin: Point,
+  ) {
+    event.preventDefault();
+    event.stopPropagation();
+    onActivate();
+    onStartEditing(null);
+
+    const additive = event.shiftKey || event.metaKey || event.ctrlKey;
+    const baseIds = additive ? selectedIds : [];
+
+    if (!additive) {
+      onSelect([]);
+    }
+
+    const start = origin;
+    let rect = { x: start.x, y: start.y, width: 0, height: 0 };
+
+    setMarquee(rect);
+
+    beginSession(
+      event,
+      (pointerEvent) => {
+        const point = toPagePoint(pointerEvent.clientX, pointerEvent.clientY);
+        rect = {
+          x: Math.min(start.x, point.x),
+          y: Math.min(start.y, point.y),
+          width: Math.abs(point.x - start.x),
+          height: Math.abs(point.y - start.y),
+        };
+        setMarquee(rect);
+      },
+      () => {
+        setMarquee(null);
+
+        if (rect.width < 6 && rect.height < 6) {
+          return;
+        }
+
+        const merged = [...baseIds];
+
+        for (const element of elements) {
+          if (
+            rectsIntersect(rect, element) &&
+            !merged.includes(element.id)
+          ) {
+            merged.push(element.id);
+          }
+        }
+
+        onSelect(merged);
+      },
+    );
+  }
+
   function handleSurfacePointerDown(event: ReactPointerEvent<HTMLDivElement>) {
     if (panMode || event.button !== 0) {
       return;
@@ -606,6 +671,11 @@ export function PageEditor({
     onActivate();
 
     const point = toPagePoint(event.clientX, event.clientY);
+
+    if (tool === "ai") {
+      startAiMarquee(event, point);
+      return;
+    }
 
     if (isStrokeTool(tool)) {
       startStroke(event, point);
@@ -666,6 +736,26 @@ export function PageEditor({
     }
 
     onActivate();
+
+    if (tool === "ai") {
+      event.preventDefault();
+      event.stopPropagation();
+      onStartEditing(null);
+
+      const additive = event.shiftKey || event.metaKey || event.ctrlKey;
+
+      if (!additive) {
+        onSelect([element.id]);
+        return;
+      }
+
+      onSelect(
+        selectedIds.includes(element.id)
+          ? selectedIds.filter((id) => id !== element.id)
+          : [...selectedIds, element.id],
+      );
+      return;
+    }
 
     const target = event.target as HTMLElement;
 
@@ -881,6 +971,7 @@ export function PageEditor({
     <div
       ref={surfaceRef}
       data-page-surface
+      data-page-id={pageId}
       onPointerDown={handleSurfacePointerDown}
       onPointerMove={handleSurfacePointerMove}
       onPointerLeave={() => setEraserCursor(null)}
@@ -890,7 +981,7 @@ export function PageEditor({
           ? "cursor-grab"
           : tool === "eraser"
             ? "cursor-none"
-            : tool === "select"
+            : tool === "select" || tool === "ai"
               ? "cursor-default"
               : "cursor-crosshair",
       )}
@@ -904,8 +995,14 @@ export function PageEditor({
             key={element.id}
             data-element-id={element.id}
             onPointerDown={(event) => handleElementPointerDown(event, element)}
+            onClickCapture={(event) => {
+              if (tool === "ai") {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+            }}
             onDoubleClick={(event) => {
-              if (!elementTypeCanEdit(element.type)) {
+              if (tool === "ai" || !elementTypeCanEdit(element.type)) {
                 return;
               }
 
@@ -916,17 +1013,18 @@ export function PageEditor({
             className={cn(
               "group/element absolute",
               inkMode && "pointer-events-none",
-              selected ? "z-[10000]" : undefined,
+              tool === "ai" && "cursor-pointer",
+              selected && tool !== "ai" ? "z-[10000]" : undefined,
             )}
             style={{
               left: element.x,
               top: element.y,
               width: element.width,
               height: element.height,
-              zIndex: selected ? 10000 : element.zIndex,
+              zIndex: selected && tool !== "ai" ? 10000 : element.zIndex,
             }}
           >
-            {!inkMode && selected ? (
+            {!inkMode && selected && tool !== "ai" ? (
               <div className="absolute -top-7 left-0 z-20 flex items-center gap-0.5 rounded-md border border-border/80 bg-background/95 p-0.5 text-muted-foreground shadow-sm backdrop-blur">
                 <span
                   data-drag-handle
@@ -1013,7 +1111,7 @@ export function PageEditor({
                   "outline-2 outline-offset-2 outline-violet-500/80",
                 !inkMode &&
                   !selected &&
-                  tool === "select" &&
+                  (tool === "select" || tool === "ai") &&
                   "hover:outline-1 hover:outline-offset-2 hover:outline-violet-300/70",
               )}
             >
@@ -1041,6 +1139,7 @@ export function PageEditor({
 
             {!inkMode &&
             selected &&
+            tool !== "ai" &&
             selectedIds.length === 1 &&
             element.type !== "stroke" ? (
               <div className="absolute inset-0 z-30">
@@ -1081,6 +1180,19 @@ export function PageEditor({
             vectorEffect="non-scaling-stroke"
           />
         </svg>
+      ) : null}
+
+      {marquee ? (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute z-40 rounded-[3px] border-2 border-violet-500/80 bg-violet-500/10 shadow-[0_0_0_1px_rgba(255,255,255,0.7)]"
+          style={{
+            left: marquee.x,
+            top: marquee.y,
+            width: marquee.width,
+            height: marquee.height,
+          }}
+        />
       ) : null}
 
       {draftStroke ? (
@@ -1145,12 +1257,19 @@ export function PageEditor({
         </div>
       ) : null}
 
-      {!elements.length && tool === "select" && !panMode ? (
+      {!elements.length && (tool === "select" || tool === "ai") && !panMode ? (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div className="flex flex-col items-center gap-1.5 text-slate-300">
-            <HugeiconsIcon icon={Cursor01Icon} size={20} strokeWidth={1.4} />
+            <HugeiconsIcon
+              icon={tool === "ai" ? AiSparklesIcon : Cursor01Icon}
+              size={20}
+              strokeWidth={1.4}
+              className={tool === "ai" ? "text-violet-300" : undefined}
+            />
             <p className="text-[10px]">
-              Pick a tool below — press P to draw, or T and N for notes.
+              {tool === "ai"
+                ? "Select or drag around content, then explain it or ask AI."
+                : "Pick a tool below — press P to draw, or T and N for notes."}
             </p>
           </div>
         </div>

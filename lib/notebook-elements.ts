@@ -10,6 +10,7 @@ export const PAGE_HEIGHT = 1075;
 
 export type EditorTool =
   | "select"
+  | "ai"
   | "hand"
   | "pen"
   | "pencil"
@@ -42,7 +43,9 @@ export type ElementType =
   | "link"
   | "code"
   | "equation"
-  | "list";
+  | "list"
+  /** Short AI explanation anchored next to selected content. */
+  | "quicknote";
 
 export type ShapeKind = "rectangle" | "ellipse" | "line" | "arrow";
 export type StickyColor = "amber" | "rose" | "sky" | "emerald" | "violet";
@@ -128,6 +131,10 @@ export type ElementData = {
   align?: "left" | "center" | "right";
   /** Face used by text, sticky, and list elements. Defaults to handwriting. */
   fontFamily?: TextFont;
+  /** Elements this quicknote was generated for. */
+  sourceIds?: string[];
+  /** Human-readable description of the quicknote's source selection. */
+  sourceLabel?: string;
 };
 
 export type PageElement = {
@@ -156,6 +163,7 @@ export const ELEMENT_TYPES: ElementType[] = [
   "code",
   "equation",
   "list",
+  "quicknote",
 ];
 
 export const SHAPE_KINDS: { id: ShapeKind; label: string }[] = [
@@ -239,6 +247,7 @@ export const ELEMENT_TYPE_LABELS: Record<ElementType, string> = {
   code: "Code block",
   equation: "Equation",
   list: "List",
+  quicknote: "AI quicknote",
 };
 
 const DEFAULT_SIZES: Record<ElementType, { width: number; height: number }> = {
@@ -253,6 +262,7 @@ const DEFAULT_SIZES: Record<ElementType, { width: number; height: number }> = {
   code: { width: 460, height: 190 },
   equation: { width: 400, height: 140 },
   list: { width: 320, height: 160 },
+  quicknote: { width: 300, height: 140 },
 };
 
 const MIN_SIZES: Record<ElementType, { width: number; height: number }> = {
@@ -267,6 +277,7 @@ const MIN_SIZES: Record<ElementType, { width: number; height: number }> = {
   code: { width: 240, height: 100 },
   equation: { width: 180, height: 80 },
   list: { width: 200, height: 80 },
+  quicknote: { width: 200, height: 84 },
 };
 
 export function newElementId(): string {
@@ -341,6 +352,8 @@ function defaultData(type: ElementType): ElementData {
           { id: newElementId(), text: "", checked: false },
         ],
       };
+    case "quicknote":
+      return { text: "", fontFamily: "sans", sourceIds: [] };
     default:
       return {};
   }
