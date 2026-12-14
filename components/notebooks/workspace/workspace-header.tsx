@@ -1,30 +1,36 @@
 "use client";
 
-import { useRef, type ChangeEvent } from "react";
+import { useSyncExternalStore } from "react";
 import Link from "next/link";
 import { HugeiconsIcon } from "@hugeicons/react";
 import {
+  AiSparklesIcon,
   ArrowLeft02Icon,
   Cursor01Icon,
-  CursorMagicSelectionIcon,
   FileUploadIcon,
   FitToScreenIcon,
+  HandIcon,
   ImageUpload01Icon,
+  LassoTool01Icon,
   Loading03Icon,
   MinusSignIcon,
+  Moon02Icon,
   MoreHorizontalIcon,
   PencilEditIcon,
   PlusSignIcon,
   ShareIcon,
+  Shapes01Icon,
   SidebarLeftIcon,
   StickyNote01Icon,
+  Sun03Icon,
   TextFontIcon,
+  Tick02Icon,
   TrashIcon,
+  TriangleAlertIcon,
   ZoomInIcon,
   ZoomOutIcon,
 } from "@hugeicons/core-free-icons";
 import type { IconSvgElement } from "@hugeicons/react";
-import { toast } from "sonner";
 
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -39,9 +45,13 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
+import {
+  type EditorTool,
+  type SaveStatus,
+} from "@/lib/notebook-elements";
 import { cn } from "@/lib/utils";
 
-export type WorkspaceTool = "cursor" | "ai" | "text" | "sticky";
+export type WorkspaceTool = EditorTool;
 
 const SELECT_TOOLS: {
   id: WorkspaceTool;
@@ -49,20 +59,12 @@ const SELECT_TOOLS: {
   shortcut: string;
   icon: IconSvgElement;
 }[] = [
-  { id: "cursor", label: "Cursor", shortcut: "V", icon: Cursor01Icon },
-  {
-    id: "ai",
-    label: "AI Cursor",
-    shortcut: "A",
-    icon: CursorMagicSelectionIcon,
-  },
+  { id: "select", label: "Select", shortcut: "V", icon: Cursor01Icon },
+  { id: "hand", label: "Hand", shortcut: "Space", icon: HandIcon },
+  { id: "lasso", label: "Lasso", shortcut: "L", icon: LassoTool01Icon },
   { id: "text", label: "Text", shortcut: "T", icon: TextFontIcon },
-  {
-    id: "sticky",
-    label: "Sticky notes",
-    shortcut: "S",
-    icon: StickyNote01Icon,
-  },
+  { id: "sticky", label: "Sticky note", shortcut: "N", icon: StickyNote01Icon },
+  { id: "shape", label: "Shapes", shortcut: "S", icon: Shapes01Icon },
 ];
 
 type WorkspaceHeaderProps = {
@@ -81,6 +83,12 @@ type WorkspaceHeaderProps = {
   onShare: () => void;
   onRename: () => void;
   onDelete: () => void;
+  saveStatus: SaveStatus;
+  onUploadImage: () => void;
+  onUploadFile: () => void;
+  isUploading: boolean;
+  agentOpen: boolean;
+  onToggleAgent: () => void;
 };
 
 export function WorkspaceHeader({
@@ -99,26 +107,13 @@ export function WorkspaceHeader({
   onShare,
   onRename,
   onDelete,
+  saveStatus,
+  onUploadImage,
+  onUploadFile,
+  isUploading,
+  agentOpen,
+  onToggleAgent,
 }: WorkspaceHeaderProps) {
-  const imageInputRef = useRef<HTMLInputElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
-
-  function handlePlaceholderUpload(
-    event: ChangeEvent<HTMLInputElement>,
-    kind: string,
-  ) {
-    const file = event.target.files?.[0];
-    event.target.value = "";
-
-    if (!file) {
-      return;
-    }
-
-    toast.info(`${kind} is coming soon`, {
-      description: "We're finishing the writing and drawing canvas next.",
-    });
-  }
-
   return (
     <header className="relative z-30 border-b border-border/80 bg-background/90 backdrop-blur-xl">
       <div className="flex h-14 items-center gap-2 px-2 sm:px-3 lg:grid lg:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
@@ -144,9 +139,12 @@ export function WorkspaceHeader({
           <span className="mx-1 hidden h-5 w-px bg-border sm:block" />
 
           <div className="min-w-0">
-            <h1 className="truncate text-sm font-medium tracking-tight">
-              {title}
-            </h1>
+            <div className="flex min-w-0 items-center gap-2">
+              <h1 className="truncate text-sm font-medium tracking-tight">
+                {title}
+              </h1>
+              <SaveStatusPill status={saveStatus} />
+            </div>
             <p className="hidden text-[11px] text-muted-foreground sm:block">
               {pageCount} {pageCount === 1 ? "page" : "pages"}
             </p>
@@ -154,12 +152,7 @@ export function WorkspaceHeader({
         </div>
 
         <div className="hidden justify-center lg:flex">
-          <ToolStrip
-            activeTool={activeTool}
-            onToolChange={onToolChange}
-            onImageUpload={() => imageInputRef.current?.click()}
-            onFileUpload={() => fileInputRef.current?.click()}
-          />
+          <ToolStrip activeTool={activeTool} onToolChange={onToolChange} />
         </div>
 
         <div className="ml-auto flex items-center gap-1 lg:ml-0 lg:justify-end">
@@ -185,6 +178,33 @@ export function WorkspaceHeader({
               disabled={zoom >= 1.6}
             />
           </div>
+
+          <ThemeToggle />
+
+          <Button
+            type="button"
+            size="sm"
+            variant={agentOpen ? "secondary" : "outline"}
+            onClick={onToggleAgent}
+            aria-pressed={agentOpen}
+            aria-label={agentOpen ? "Close AI agent" : "Open AI agent"}
+            className={cn(
+              "gap-1.5 rounded-full px-2.5",
+              agentOpen &&
+                "border-violet-300/80 bg-violet-50 text-violet-700 ring-1 ring-violet-500/20 hover:bg-violet-100 dark:border-violet-400/30 dark:bg-violet-950/30 dark:text-violet-200 dark:hover:bg-violet-950/50",
+            )}
+          >
+            <HugeiconsIcon
+              icon={AiSparklesIcon}
+              size={15}
+              strokeWidth={1.9}
+              className={
+                agentOpen ? "text-violet-600 dark:text-violet-300" : undefined
+              }
+            />
+            <span className="hidden sm:inline">AI Agent</span>
+            <span className="sr-only sm:hidden">AI Agent</span>
+          </Button>
 
           <Button
             type="button"
@@ -245,6 +265,28 @@ export function WorkspaceHeader({
                 />
                 Rename notebook
               </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={onUploadImage}
+                disabled={isUploading}
+              >
+                <HugeiconsIcon
+                  icon={ImageUpload01Icon}
+                  size={16}
+                  strokeWidth={1.7}
+                />
+                Upload image
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                onClick={onUploadFile}
+                disabled={isUploading}
+              >
+                <HugeiconsIcon
+                  icon={FileUploadIcon}
+                  size={16}
+                  strokeWidth={1.7}
+                />
+                Upload file
+              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem
                 onClick={onZoomIn}
@@ -295,40 +337,116 @@ export function WorkspaceHeader({
         <ToolStrip
           activeTool={activeTool}
           onToolChange={onToolChange}
-          onImageUpload={() => imageInputRef.current?.click()}
-          onFileUpload={() => fileInputRef.current?.click()}
           className="mx-auto"
         />
       </div>
-
-      <input
-        ref={imageInputRef}
-        type="file"
-        accept="image/*"
-        className="sr-only"
-        onChange={(event) => handlePlaceholderUpload(event, "Image upload")}
-      />
-      <input
-        ref={fileInputRef}
-        type="file"
-        className="sr-only"
-        onChange={(event) => handlePlaceholderUpload(event, "File upload")}
-      />
     </header>
+  );
+}
+
+function SaveStatusPill({ status }: { status: SaveStatus }) {
+  if (status === "idle") {
+    return null;
+  }
+
+  const config = {
+    dirty: {
+      label: "Unsaved",
+      icon: <span className="size-1.5 rounded-full bg-amber-500" />,
+      className: "text-amber-600 dark:text-amber-400",
+    },
+    saving: {
+      label: "Saving…",
+      icon: (
+        <HugeiconsIcon
+          icon={Loading03Icon}
+          size={12}
+          strokeWidth={2}
+          className="animate-spin"
+        />
+      ),
+      className: "text-muted-foreground",
+    },
+    saved: {
+      label: "Saved",
+      icon: <HugeiconsIcon icon={Tick02Icon} size={12} strokeWidth={2.2} />,
+      className: "text-emerald-600 dark:text-emerald-400",
+    },
+    error: {
+      label: "Save failed",
+      icon: (
+        <HugeiconsIcon icon={TriangleAlertIcon} size={12} strokeWidth={2} />
+      ),
+      className: "text-destructive",
+    },
+  }[status];
+
+  return (
+    <span
+      aria-live="polite"
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1 text-[10px] font-medium",
+        config.className,
+      )}
+    >
+      {config.icon}
+      <span className="hidden sm:inline">{config.label}</span>
+    </span>
+  );
+}
+
+function subscribeTheme(onChange: () => void) {
+  const observer = new MutationObserver(onChange);
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["class"],
+  });
+
+  return () => observer.disconnect();
+}
+
+function getThemeSnapshot() {
+  return document.documentElement.classList.contains("dark");
+}
+
+function getServerThemeSnapshot() {
+  return false;
+}
+
+function ThemeToggle() {
+  const dark = useSyncExternalStore(
+    subscribeTheme,
+    getThemeSnapshot,
+    getServerThemeSnapshot,
+  );
+
+  function toggleTheme() {
+    const next = !dark;
+    document.documentElement.classList.toggle("dark", next);
+
+    try {
+      window.localStorage.setItem("lumen-theme", next ? "dark" : "light");
+    } catch {
+      // Storage can be unavailable in private browsing modes.
+    }
+  }
+
+  return (
+    <IconAction
+      label={dark ? "Switch to light mode" : "Switch to dark mode"}
+      icon={dark ? Sun03Icon : Moon02Icon}
+      onClick={toggleTheme}
+    />
   );
 }
 
 function ToolStrip({
   activeTool,
   onToolChange,
-  onImageUpload,
-  onFileUpload,
   className,
 }: {
   activeTool: WorkspaceTool;
   onToolChange: (tool: WorkspaceTool) => void;
-  onImageUpload: () => void;
-  onFileUpload: () => void;
   className?: string;
 }) {
   return (
@@ -372,40 +490,6 @@ function ToolStrip({
           </Tooltip>
         );
       })}
-
-      <span className="mx-1 h-5 w-px bg-border" />
-
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              type="button"
-              aria-label="Upload image"
-              onClick={onImageUpload}
-              className="flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors outline-none hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-            />
-          }
-        >
-          <HugeiconsIcon icon={ImageUpload01Icon} size={16} strokeWidth={1.7} />
-        </TooltipTrigger>
-        <TooltipContent sideOffset={8}>Upload image</TooltipContent>
-      </Tooltip>
-
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <button
-              type="button"
-              aria-label="Upload file"
-              onClick={onFileUpload}
-              className="flex size-8 items-center justify-center rounded-full text-muted-foreground transition-colors outline-none hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
-            />
-          }
-        >
-          <HugeiconsIcon icon={FileUploadIcon} size={16} strokeWidth={1.7} />
-        </TooltipTrigger>
-        <TooltipContent sideOffset={8}>Upload file</TooltipContent>
-      </Tooltip>
     </div>
   );
 }

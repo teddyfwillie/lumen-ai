@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, sql } from "drizzle-orm";
 
 import { db } from "@/lib/db";
 import {
@@ -48,6 +48,25 @@ export async function listNotebookPages(
     );
 }
 
+/** Returns a page only when it belongs to the given notebook. */
+export async function getNotebookPage(
+  notebookId: string,
+  pageId: string,
+): Promise<NotebookPageSummary | null> {
+  const [row] = await db
+    .select(pageColumns)
+    .from(notebookPages)
+    .where(
+      and(
+        eq(notebookPages.id, pageId),
+        eq(notebookPages.notebookId, notebookId),
+      ),
+    )
+    .limit(1);
+
+  return row ?? null;
+}
+
 /**
  * Returns the notebook's pages, creating the first page from the notebook's
  * template when needed. This also upgrades notebooks created before pages
@@ -86,7 +105,75 @@ export async function countNotebookPages(notebookId: string): Promise<number> {
 export async function addNotebookPage(
   notebookId: string,
   template: string,
+  afterPageId?: string | null,
 ): Promise<NotebookPageSummary | null> {
+  const resolvedTemplate = getPageTemplate(template).id;
+
+  if (afterPageId) {
+    const [anchor] = await db
+      .select({ position: notebookPages.position })
+      .from(notebookPages)
+      .where(
+        and(
+          eq(notebookPages.id, afterPageId),
+          eq(notebookPages.notebookId, notebookId),
+        ),
+      )
+      .limit(1);
+
+    if (!anchor) {
+      return null;
+    }
+
+    const position = anchor.position + 1;
+    // Shift later pages out of the way first, then back by one fewer slot.
+    // The large offset keeps the unique (notebook, position) index happy while
+    // rows move, since positions stay below it in normal use. `batch` runs the
+    // three statements atomically in one Neon HTTP transaction.
+    const offset = 1_000_000;
+
+    const results = await db.batch([
+      db
+        .update(notebookPages)
+        .set({
+          position: sql`${notebookPages.position} + ${offset}`,
+        })
+        .where(
+          and(
+            eq(notebookPages.notebookId, notebookId),
+            gte(notebookPages.position, position),
+          ),
+        ),
+      db
+        .update(notebookPages)
+        .set({
+          position: sql`${notebookPages.position} - ${offset - 1}`,
+        })
+        .where(
+          and(
+            eq(notebookPages.notebookId, notebookId),
+            gte(notebookPages.position, position + offset),
+          ),
+        ),
+      db
+        .insert(notebookPages)
+        .values({
+          notebookId,
+          position,
+          template: resolvedTemplate,
+        })
+        .returning(pageColumns),
+    ]);
+
+    const row = results[2][0] ?? null;
+
+    if (row) {
+      await touchNotebook(notebookId);
+    }
+
+    return row;
+  }
+
   const [last] = await db
     .select({ position: notebookPages.position })
     .from(notebookPages)
@@ -99,7 +186,7 @@ export async function addNotebookPage(
     .values({
       notebookId,
       position: (last?.position ?? -1) + 1,
-      template: getPageTemplate(template).id,
+      template: resolvedTemplate,
     })
     .returning(pageColumns);
 
@@ -197,7 +284,7 @@ export async function deleteNotebookPage(
  * Page mutations should also reorder the notebook on the shelf, so the
  * notebook's `updatedAt` is bumped alongside the page change.
  */
-async function touchNotebook(notebookId: string): Promise<void> {
+export async function touchNotebook(notebookId: string): Promise<void> {
   await db
     .update(notebooks)
     .set({ updatedAt: new Date() })

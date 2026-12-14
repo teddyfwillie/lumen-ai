@@ -95,12 +95,16 @@ function Carousel({
 
   React.useEffect(() => {
     if (!api) return
-    onSelect(api)
-    api.on("reInit", onSelect)
-    api.on("select", onSelect)
+    const handleSelect = () => onSelect(api)
+    api.on("reInit", handleSelect)
+    api.on("select", handleSelect)
+
+    // Sync the initial selection once the carousel API is ready.
+    queueMicrotask(handleSelect)
 
     return () => {
-      api?.off("select", onSelect)
+      api.off("reInit", handleSelect)
+      api.off("select", handleSelect)
     }
   }, [api, onSelect])
 

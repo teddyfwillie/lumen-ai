@@ -4,6 +4,7 @@ import { z } from "zod";
 
 import { NotebookWorkspace } from "@/components/notebooks/workspace/notebook-workspace";
 import { ensureUserProfile } from "@/lib/auth/session";
+import { listPageElements } from "@/lib/notebook-elements-data";
 import { ensureNotebookPages, getNotebookForUser } from "@/lib/notebook-pages";
 import { toNotebookSummary } from "@/lib/notebooks-data";
 
@@ -42,11 +43,13 @@ export default async function NotebookWorkspacePage({
   }
 
   const pages = await ensureNotebookPages(notebook);
+  const elements = await listPageElements(pages.map((page) => page.id));
 
   return (
     <NotebookWorkspace
       notebook={toNotebookSummary(notebook)}
       pages={pages}
+      initialElements={elements}
     />
   );
 }

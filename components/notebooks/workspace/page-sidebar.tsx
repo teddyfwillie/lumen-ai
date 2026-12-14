@@ -12,6 +12,7 @@ import {
 } from "@hugeicons/core-free-icons";
 
 import { TemplatePreview } from "@/components/notebooks/template-preview";
+import { StrokeArtwork } from "@/components/notebooks/workspace/stroke-render";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,12 +20,22 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { fromStrokePoints } from "@/lib/drawing";
+import {
+  PAGE_HEIGHT,
+  PAGE_WIDTH,
+  STICKY_COLORS,
+  safeHttpUrl,
+  type PageElement,
+  type PageElementsMap,
+} from "@/lib/notebook-elements";
 import { getPageTemplate, type NotebookPageSummary } from "@/lib/notebooks";
 import { cn } from "@/lib/utils";
 
 type PageSidebarProps = {
   open: boolean;
   pages: NotebookPageSummary[];
+  elementsByPage: PageElementsMap;
   activePageId: string | null;
   onClose: () => void;
   onSelectPage: (pageId: string) => void;
@@ -38,6 +49,7 @@ type PageSidebarProps = {
 export function PageSidebar({
   open,
   pages,
+  elementsByPage,
   activePageId,
   onClose,
   onSelectPage,
@@ -138,6 +150,9 @@ export function PageSidebar({
                       )}
                     >
                       <TemplatePreview templateId={page.template} />
+                      <PageThumbnail
+                        elements={elementsByPage[page.id] ?? []}
+                      />
                       <span className="absolute inset-x-0 bottom-0 flex items-center justify-between bg-gradient-to-t from-black/35 to-transparent px-2 pt-4 pb-1.5">
                         <span className="truncate text-[8px] font-medium text-white/90">
                           {template.label}
@@ -240,5 +255,208 @@ export function PageSidebar({
         </div>
       </aside>
     </>
+  );
+}
+
+function PageThumbnail({ elements }: { elements: PageElement[] }) {
+  if (elements.length === 0) {
+    return null;
+  }
+
+  return (
+    <div className="pointer-events-none absolute inset-0 overflow-hidden">
+      {elements.map((element) => {
+        const frame = {
+          left: `${(element.x / PAGE_WIDTH) * 100}%`,
+          top: `${(element.y / PAGE_HEIGHT) * 100}%`,
+          width: `${(element.width / PAGE_WIDTH) * 100}%`,
+          height: `${(element.height / PAGE_HEIGHT) * 100}%`,
+          zIndex: element.zIndex,
+          ...(element.rotation ? { transform: `rotate(${element.rotation}deg)` } : {}),
+        } as const;
+
+        switch (element.type) {
+          case "stroke": {
+            const tool = element.data.strokeTool ?? "pen";
+            const color = element.data.color ?? "#1e293b";
+            const strokeWidth = element.data.width ?? 3;
+            const opacity = element.data.opacity ?? 1;
+
+            return (
+              <div key={element.id} style={frame} className="absolute">
+                <StrokeArtwork
+                  points={fromStrokePoints(element.data.points)}
+                  tool={tool}
+                  color={color}
+                  strokeWidth={strokeWidth}
+                  opacity={opacity}
+                  erasures={element.data.erasures}
+                  width={element.width}
+                  height={element.height}
+                />
+              </div>
+            );
+          }
+
+          case "sticky": {
+            const hex =
+              STICKY_COLORS.find((color) => color.id === element.data.color)
+                ?.hex ?? "#fef3c7";
+
+            return (
+              <div
+                key={element.id}
+                style={{ ...frame, backgroundColor: hex }}
+                className="absolute overflow-hidden rounded-[1px] shadow-[0_1px_2px_rgba(15,23,42,0.14)]"
+              >
+                <p className="p-0.5 text-[3px] leading-tight text-slate-700/70">
+                  {element.data.text?.slice(0, 80)}
+                </p>
+              </div>
+            );
+          }
+
+          case "text":
+            return (
+              <div
+                key={element.id}
+                style={frame}
+                className="absolute overflow-hidden text-slate-700"
+              >
+                <p
+                  className="leading-tight whitespace-pre-wrap"
+                  style={{
+                    fontSize: Math.max(
+                      3,
+                      (element.data.fontSize ?? 18) * 0.24,
+                    ),
+                    textAlign: element.data.align ?? "left",
+                  }}
+                >
+                  {element.data.text?.slice(0, 160)}
+                </p>
+              </div>
+            );
+
+          case "shape": {
+            const shapeKind = element.data.shapeKind ?? "rectangle";
+            const stroke = element.data.stroke ?? "#7c3aed";
+
+            if (shapeKind === "line" || shapeKind === "arrow") {
+              return (
+                <svg
+                  key={element.id}
+                  style={frame}
+                  viewBox="0 0 100 100"
+                  preserveAspectRatio="none"
+                  className="absolute overflow-visible"
+                  aria-hidden="true"
+                >
+                  <line
+                    x1={element.data.startX ?? 0}
+                    y1={element.data.startY ?? 100}
+                    x2={element.data.endX ?? 100}
+                    y2={element.data.endY ?? 0}
+                    stroke={stroke}
+                    strokeWidth="4"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                </svg>
+              );
+            }
+
+            return (
+              <div
+                key={element.id}
+                style={{
+                  ...frame,
+                  borderColor: stroke,
+                  backgroundColor: element.data.fill ?? "transparent",
+                }}
+                className={cn(
+                  "absolute border",
+                  shapeKind === "ellipse" ? "rounded-full" : "rounded-[1px]",
+                )}
+              />
+            );
+          }
+
+          case "image": {
+            const src = safeHttpUrl(element.data.url);
+
+            return src ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                key={element.id}
+                src={src}
+                alt=""
+                style={frame}
+                className="absolute rounded-[1px] object-cover"
+              />
+            ) : null;
+          }
+
+          case "code":
+            return (
+              <div
+                key={element.id}
+                style={frame}
+                className="absolute overflow-hidden rounded-[1px] bg-slate-800"
+              >
+                <div className="space-y-[2px] p-0.5">
+                  <span className="block h-[1px] w-3/4 rounded-full bg-violet-300/70" />
+                  <span className="block h-[1px] w-1/2 rounded-full bg-sky-300/70" />
+                  <span className="block h-[1px] w-2/3 rounded-full bg-emerald-300/60" />
+                </div>
+              </div>
+            );
+
+          case "table":
+            return (
+              <div
+                key={element.id}
+                style={frame}
+                className="absolute overflow-hidden rounded-[1px] border border-slate-300/70 bg-white/40 bg-[repeating-linear-gradient(to_bottom,transparent_0,transparent_33%,#cbd5e1_33%,#cbd5e1_34%)]"
+              />
+            );
+
+          case "equation":
+            return (
+              <div
+                key={element.id}
+                style={frame}
+                className="absolute overflow-hidden p-0.5 font-serif text-[4px] text-slate-600"
+              >
+                {element.data.expression?.slice(0, 40)}
+              </div>
+            );
+
+          case "list":
+            return (
+              <div
+                key={element.id}
+                style={frame}
+                className="absolute space-y-[2px] overflow-hidden p-0.5"
+              >
+                {(element.data.items ?? []).slice(0, 6).map((item) => (
+                  <span
+                    key={item.id}
+                    className="block h-[1px] w-3/4 rounded-full bg-slate-400/50"
+                  />
+                ))}
+              </div>
+            );
+
+          default:
+            return (
+              <div
+                key={element.id}
+                style={frame}
+                className="absolute rounded-[1px] border border-slate-200 bg-white/60"
+              />
+            );
+        }
+      })}
+    </div>
   );
 }
